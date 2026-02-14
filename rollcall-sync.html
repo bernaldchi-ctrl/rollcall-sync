@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.5, user-scalable=yes">
+    <title>课堂随机点名器 · 同步版</title>
+    <!-- 引入 Firebase SDK (modular) -->
+    <script type="module">
+        // 这里将放置 Firebase 初始化代码，但因需要在整个脚本中使用，我们在下方内联模块中统一处理
+    </script>
+    <style>
+        /* 样式与之前完全相同，为节省篇幅此处略过，您可以直接沿用之前的样式 */
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Inter', sans-serif; }
+        body { background: linear-gradient(145deg, #f6f9fc 0%, #e9f0f5 100%); min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 24px; }
+        .container { max-width: 1300px; width: 100%; background: rgba(255,255,255,0.65); backdrop-filter: blur(20px); border-radius: 48px; box-shadow: 0 20px 40px -10px rgba(0,100,150,0.2); padding: 32px 36px; border: 1px solid rgba(255,255,255,0.5); }
+        .app-header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 28px; flex-wrap: wrap; }
+        .app-title { font-size: 2.1rem; font-weight: 650; background: linear-gradient(135deg, #0B5E8A, #1E88E5); -webkit-background-clip: text; background-clip: text; color: transparent; display: inline-flex; align-items: center; gap: 8px; }
+        .app-title span { background: #1E88E5; color: white; font-size: 1rem; padding: 6px 14px; border-radius: 100px; font-weight: 500; }
+        .archive-badge { background: rgba(30,136,229,0.1); padding: 8px 18px; border-radius: 40px; color: #0B5E8A; font-weight: 500; font-size: 0.9rem; display: flex; align-items: center; gap: 8px; backdrop-filter: blur(4px); border: 1px solid rgba(30,136,229,0.3); }
+        .display-section { margin-bottom: 40px; }
+        .display-card { background: #0A1A2F; background-image: radial-gradient(circle at 30% 40%, #1E3B5A 0%, #0A1A2F 80%); border-radius: 40px; padding: 40px 20px; box-shadow: 0 20px 30px -8px rgba(0,20,50,0.5); border: 1px solid rgba(100,180,255,0.2); position: relative; overflow: hidden; }
+        .display-card::before { content: ''; position: absolute; top: 0; left: -150%; width: 200%; height: 100%; background: linear-gradient(90deg, transparent, rgba(100,220,255,0.2), transparent); transform: skewX(-20deg); transition: left 0.6s ease; pointer-events: none; }
+        .display-card.rolling::before { left: 100%; transition: left 0.9s ease-in-out; animation: shimmer 1.8s infinite; }
+        @keyframes shimmer { 0% { left: -150%; } 70% { left: 30%; } 100% { left: 100%; } }
+        .display-name { text-align: center; font-size: 5rem; font-weight: 800; color: white; text-shadow: 0 0 20px #00A6FF, 0 0 40px #0077FF; letter-spacing: 4px; line-height: 1.2; word-break: break-word; min-height: 140px; display: flex; align-items: center; justify-content: center; transition: transform 0.2s cubic-bezier(0.18, 1.3, 0.6, 1), background 0.1s; padding: 8px 16px; border-radius: 28px; }
+        .display-name.selected { background: radial-gradient(circle, rgba(255,215,0,0.3) 0%, rgba(255,200,0,0.1) 80%); box-shadow: 0 0 50px rgba(255,215,0,0.5); color: #FFEC9E; text-shadow: 0 0 30px #FFB800, 0 0 80px #FFAA00; border-radius: 60px; }
+        .pop-animation { animation: popBounce 0.45s ease-out; }
+        @keyframes popBounce { 0% { transform: scale(1); } 30% { transform: scale(1.25); } 70% { transform: scale(0.95); } 100% { transform: scale(1); } }
+        .two-columns { display: grid; grid-template-columns: 1fr 360px; gap: 32px; margin-top: 12px; }
+        @media (max-width: 900px) { .container { padding: 24px; } .two-columns { grid-template-columns: 1fr; } }
+        .list-manager { background: white; border-radius: 32px; padding: 24px; box-shadow: 0 8px 20px rgba(31,73,125,0.08); border: 1px solid rgba(0,112,243,0.08); }
+        .section-title { font-size: 1.3rem; font-weight: 600; color: #0C4B6B; display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+        .add-bar { display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
+        .add-bar input { flex: 1 1 180px; padding: 14px 20px; border: 1.5px solid #E2ECF5; border-radius: 44px; font-size: 1rem; background: #F9FCFE; transition: 0.2s; box-shadow: inset 0 2px 4px rgba(0,0,0,0.01); }
+        .add-bar input:focus { border-color: #1E88E5; outline: none; background: white; box-shadow: 0 0 0 4px rgba(30,136,229,0.08); }
+        .btn { border: none; background: white; padding: 12px 24px; border-radius: 44px; font-weight: 600; font-size: 0.95rem; display: inline-flex; align-items: center; justify-content: center; gap: 8px; color: #0F4A6F; border: 1px solid #CFE3F0; transition: all 0.15s ease; cursor: pointer; box-shadow: 0 4px 8px rgba(0,0,0,0.02); }
+        .btn-primary { background: linear-gradient(145deg, #1E88E5, #1976D2); border: none; color: white; border: 1px solid rgba(255,255,255,0.3); box-shadow: 0 8px 16px -6px #1E88E580; }
+        .btn-primary:hover:not(:disabled) { background: #0F6EB0; transform: scale(0.97); box-shadow: 0 6px 12px -4px #0D5E9A; }
+        .btn-outline { background: white; border: 1px solid #BBD7EC; }
+        .btn-outline:hover:not(:disabled) { background: #E9F2FA; border-color: #1E88E5; }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; filter: grayscale(0.4); }
+        .student-list-container { max-height: 280px; overflow-y: auto; padding-right: 4px; margin-top: 8px; }
+        .student-tag { display: flex; align-items: center; justify-content: space-between; background: #F4FAFF; padding: 12px 18px; border-radius: 30px; margin-bottom: 8px; border: 1px solid #DAECF9; }
+        .student-name { font-weight: 500; color: #144A70; word-break: break-word; padding-right: 8px; }
+        .del-btn { background: transparent; border: none; color: #8FBCD9; font-size: 1.4rem; line-height: 1; cursor: pointer; padding: 0 8px; border-radius: 30px; transition: 0.1s; }
+        .del-btn:hover { color: #D45A5A; background: rgba(255,100,100,0.1); }
+        .control-panel { background: white; border-radius: 32px; padding: 24px; box-shadow: 0 8px 20px rgba(31,73,125,0.08); }
+        .roll-btn { width: 100%; padding: 18px; font-size: 1.4rem; border-radius: 100px; background: linear-gradient(145deg, #1E88E5, #0D64B0); color: white; border: none; font-weight: 700; letter-spacing: 2px; box-shadow: 0 16px 24px -8px #1E88E5; margin-bottom: 16px; transition: 0.1s; display: flex; align-items: center; justify-content: center; gap: 8px; }
+        .roll-btn:active { transform: scale(0.96); box-shadow: 0 8px 12px -6px #1E88E5; }
+        .action-group { display: flex; gap: 12px; margin-bottom: 28px; flex-wrap: wrap; }
+        .history-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+        .history-list { list-style: none; max-height: 200px; overflow-y: auto; background: #F0F7FC; border-radius: 24px; padding: 8px 12px; border: 1px solid #CFE6F2; }
+        .history-list li { padding: 10px 14px; border-bottom: 1px solid #C2DEEF; color: #0F3A55; font-weight: 500; }
+        .history-list li:last-child { border-bottom: none; }
+        .import-overlay { display: none; margin-top: 20px; background: #EFF7FE; border-radius: 28px; padding: 22px; border: 2px solid #1E88E5; box-shadow: 0 12px 28px rgba(0,79,158,0.2); }
+        .import-overlay.show { display: block; }
+        .import-textarea { width: 100%; padding: 16px; border-radius: 20px; border: 1px solid #98C1E0; font-size: 0.95rem; background: white; resize: vertical; min-height: 120px; margin-bottom: 16px; }
+        .import-actions { display: flex; gap: 12px; justify-content: flex-end; }
+        .archive-row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+        .small-note { color: #31799b; font-size: 0.8rem; }
+        .mt-3 { margin-top: 16px; }
+        .flex { display: flex; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="app-header">
+        <div class="app-title">📋 课堂随机点名器 <span>同步·实时</span></div>
+        <div class="archive-badge">🌐 多人同步已开启</div>
+    </div>
+    <div class="display-section">
+        <div id="displayCard" class="display-card">
+            <div id="displayName" class="display-name">✨ 准备点名 ✨</div>
+        </div>
+    </div>
+    <div class="two-columns">
+        <!-- 左侧名单管理 -->
+        <div class="list-manager">
+            <div class="section-title"><span>📌 学生名单 · 共 <span id="studentCount">0</span> 人</span></div>
+            <div class="add-bar">
+                <input type="text" id="studentNameInput" placeholder="输入姓名, 例如: 王小明" autocomplete="off">
+                <button id="addBtn" class="btn btn-primary">➕ 添加</button>
+            </div>
+            <div style="display: flex; gap: 10px; margin-bottom: 8px; flex-wrap: wrap;">
+                <button id="importBtn" class="btn btn-outline">📂 导入名单</button>
+                <button id="manualArchiveBtn" class="btn btn-outline" style="display: none;">💿 存档(云端自动)</button>
+                <button id="clearStorageBtn" class="btn btn-outline" style="border-color:#FFB0A0;">🧹 重置云端名单</button>
+            </div>
+            <div id="importPanel" class="import-overlay">
+                <textarea id="bulkNames" class="import-textarea" placeholder="每行一个学生姓名，例如：&#10;张小雅&#10;李思睿&#10;赵一鸣"></textarea>
+                <div class="import-actions">
+                    <button id="cancelImportBtn" class="btn btn-outline">取消</button>
+                    <button id="confirmImportBtn" class="btn btn-primary">✅ 确认导入</button>
+                </div>
+            </div>
+            <div class="student-list-container" id="studentListContainer"></div>
+            <div class="archive-row small-note"><span>⚡ 所有操作实时同步至云端</span></div>
+        </div>
+        <!-- 右侧控制区 -->
+        <div class="control-panel">
+            <button id="rollCallBtn" class="roll-btn">🎲 开始点名</button>
+            <div class="action-group">
+                <button id="resetBtn" class="btn btn-outline" style="flex:1">🔄 重置全部</button>
+                <button id="clearHistoryBtn" class="btn btn-outline" style="flex:1">🗑️ 清空记录</button>
+                <button id="fullscreenBtn" class="btn btn-outline" style="flex:1">⛶ 全屏</button>
+            </div>
+            <div class="history-header">
+                <span style="font-weight: 600; color: #0B5E8A;">📋 本次已点记录</span>
+                <span id="historyCount" style="background: #CCE5F5; padding: 4px 12px; border-radius: 40px; font-size:0.85rem;">0人</span>
+            </div>
+            <ul id="historyList" class="history-list"><li style="color:#6D8EA0; justify-content:center; display:flex;">✨ 暂无点名记录</li></ul>
+        </div>
+    </div>
+</div>
+
+<script type="module">
+    // ==================== Firebase 配置 (请替换为您自己的配置) ====================
+    // 1. 访问 https://console.firebase.google.com/ 创建项目
+    // 2. 添加 Web 应用，获取配置对象
+    // 3. 在左侧 "Realtime Database" 中创建数据库，并设置规则为: { "rules": { ".read": true, ".write": true } } (开发测试用)
+    // 4. 将下面的 firebaseConfig 替换为您的配置
+    const firebaseConfig = {
+          apiKey: "AIzaSyC9q691Ye0gRIoIhjSeM3GEXw0oUCrysSk",
+          authDomain: "class-rollcall-sync.firebaseapp.com",
+          projectId: "class-rollcall-sync",
+          storageBucket: "class-rollcall-sync.firebasestorage.app",
+          messagingSenderId: "203636019682",
+          appId: "1:203636019682:web:2b2d16f381a68407a4a9bb"
+
+    };
+
+    // 导入 Firebase 模块
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/9.22.0/firebase-app.js';
+    import { getDatabase, ref, set, onValue, push, update, remove } from 'https://www.gstatic.com/firebasejs/9.22.0/firebase-database.js';
+
+    // 初始化 Firebase
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    // 引用: 名单数组、历史数组、当前选中名字
+    const studentsRef = ref(db, 'students');          // 将存储为数组 {0:'张三',1:'李四'} 或使用 push 生成列表，简单起见用数组
+    const historyRef = ref(db, 'history');            // 历史记录数组
+    const currentRef = ref(db, 'currentSelected');    // 当前显示的名字
+
+    /* ----- 核心数据 (本地缓存，用于UI更新) ----- */
+    let studentList = [];
+    let historyList = [];
+    let currentName = '✨ 准备点名';
+    let isRolling = false;
+    let rollInterval = null;
+    let audioCtx = null;
+
+    /* ----- DOM 元素 ----- */
+    const displayNameEl = document.getElementById('displayName');
+    const displayCard = document.getElementById('displayCard');
+    const studentNameInput = document.getElementById('studentNameInput');
+    const addBtn = document.getElementById('addBtn');
+    const studentListContainer = document.getElementById('studentListContainer');
+    const studentCountSpan = document.getElementById('studentCount');
+    const rollCallBtn = document.getElementById('rollCallBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const historyListEl = document.getElementById('historyList');
+    const historyCountSpan = document.getElementById('historyCount');
+    const importBtn = document.getElementById('importBtn');
+    const importPanel = document.getElementById('importPanel');
+    const bulkNames = document.getElementById('bulkNames');
+    const cancelImportBtn = document.getElementById('cancelImportBtn');
+    const confirmImportBtn = document.getElementById('confirmImportBtn');
+    const clearHistoryBtn = document.getElementById('clearHistoryBtn');
+    const clearStorageBtn = document.getElementById('clearStorageBtn');
+    const fullscreenBtn = document.getElementById('fullscreenBtn');
+
+    /* ----- 监听 Firebase 变化 ----- */
+    // 学生名单
+    onValue(studentsRef, (snapshot) => {
+        const val = snapshot.val();
+        if (val && Array.isArray(val)) {
+            studentList = val.filter(name => name && typeof name === 'string');
+        } else {
+            studentList = [];
+        }
+        renderStudentList();
+        updateDisplayDefault();
+    });
+
+    // 历史记录
+    onValue(historyRef, (snapshot) => {
+        const val = snapshot.val();
+        if (val && Array.isArray(val)) {
+            historyList = val.filter(name => name && typeof name === 'string');
+        } else {
+            historyList = [];
+        }
+        renderHistory();
+    });
+
+    // 当前选中的名字
+    onValue(currentRef, (snapshot) => {
+        const val = snapshot.val();
+        if (val && typeof val === 'string') {
+            currentName = val;
+        } else {
+            currentName = '✨ 准备点名';
+        }
+        // 如果不是滚动状态，更新显示
+        if (!isRolling) {
+            displayNameEl.textContent = currentName;
+            // 如果当前名字有效且存在于名单中，加上高亮，否则不加
+            if (studentList.includes(currentName)) {
+                displayNameEl.classList.add('selected');
+            } else {
+                displayNameEl.classList.remove('selected');
+            }
+        }
+    });
+
+    /* ----- 更新云端函数 ----- */
+    function updateStudents(newList) {
+        set(studentsRef, newList.filter(name => name && name.trim() !== ''));
+    }
+    function updateHistory(newHistory) {
+        set(historyRef, newHistory.filter(name => name && name.trim() !== ''));
+    }
+    function updateCurrent(name) {
+        set(currentRef, name || '✨ 准备点名');
+    }
+
+    /* ----- 名单管理渲染 (同前，但点击删除时调用云端更新) ----- */
+    function renderStudentList() {
+        if (!studentListContainer) return;
+        if (studentList.length === 0) {
+            studentListContainer.innerHTML = '<div style="padding: 20px; text-align: center; color: #7B9EB3;">🍃 名单为空，请添加学生</div>';
+            studentCountSpan.innerText = '0';
+            return;
+        }
+        let html = '';
+        studentList.forEach((name, index) => {
+            html += `<div class="student-tag">
+                        <span class="student-name">${escapeHTML(name)}</span>
+                        <button class="del-btn" data-index="${index}">✕</button>
+                    </div>`;
+        });
+        studentListContainer.innerHTML = html;
+        studentCountSpan.innerText = studentList.length;
+
+        document.querySelectorAll('.del-btn').forEach(btn => {
+            btn.addEventListener('click', function(e) {
+                e.stopPropagation();
+                if (isRolling) return;
+                const index = parseInt(this.dataset.index, 10);
+                if (!isNaN(index) && index >= 0 && index < studentList.length) {
+                    const newList = [...studentList];
+                    newList.splice(index, 1);
+                    updateStudents(newList); // 触发云端更新，进而所有客户端刷新
+                }
+            });
+        });
+    }
+
+    function escapeHTML(str) {
+        return String(str).replace(/[&<>"]/g, function(match) {
+            if (match === '&') return '&amp;';
+            if (match === '<') return '&lt;';
+            if (match === '>') return '&gt;';
+            if (match === '"') return '&quot;';
+            return match;
+        });
+    }
+
+    function updateDisplayDefault() {
+        if (!isRolling && displayNameEl) {
+            displayNameEl.textContent = studentList.length > 0 ? currentName : '✨ 等待名单';
+        }
+    }
+
+    function renderHistory() {
+        if (historyList.length === 0) {
+            historyListEl.innerHTML = '<li style="color:#6D8EA0; justify-content:center; display:flex;">✨ 暂无点名记录</li>';
+            historyCountSpan.innerText = '0人';
+            return;
+        }
+        let items = '';
+        historyList.forEach((name, idx) => {
+            items += `<li>${idx+1}. ${escapeHTML(name)}</li>`;
+        });
+        historyListEl.innerHTML = items;
+        historyCountSpan.innerText = historyList.length + '人';
+    }
+
+    /* ----- 点名核心 (修改为更新云端) ----- */
+    function startRolling() {
+        if (studentList.length === 0) {
+            alert('名单为空，请先添加学生');
+            return;
+        }
+        if (isRolling) return;
+        isRolling = true;
+        rollCallBtn.innerHTML = '⏹️ 停止点名';
+        rollCallBtn.style.background = 'linear-gradient(145deg, #E53935, #B71C1C)';
+        setControlsDisabled(true);
+        displayCard.classList.add('rolling');
+        displayNameEl.classList.remove('selected', 'pop-animation');
+
+        rollInterval = setInterval(() => {
+            if (studentList.length > 0) {
+                const randomIdx = Math.floor(Math.random() * studentList.length);
+                displayNameEl.textContent = studentList[randomIdx];
+                playTickSound();
+            }
+        }, 90);
+    }
+
+    function stopRolling(forceSilent = false) {
+        if (rollInterval) {
+            clearInterval(rollInterval);
+            rollInterval = null;
+        }
+        isRolling = false;
+        rollCallBtn.innerHTML = '🎲 开始点名';
+        rollCallBtn.style.background = 'linear-gradient(145deg, #1E88E5, #0D64B0)';
+        setControlsDisabled(false);
+        displayCard.classList.remove('rolling');
+
+        if (studentList.length > 0) {
+            let selectedName = displayNameEl.textContent;
+            if (!selectedName || selectedName.includes('准备') || selectedName.includes('等待') || selectedName.includes('✨')) {
+                const randomIdx = Math.floor(Math.random() * studentList.length);
+                selectedName = studentList[randomIdx];
+            }
+            if (!studentList.includes(selectedName)) {
+                selectedName = studentList[Math.floor(Math.random() * studentList.length)];
+            }
+            displayNameEl.textContent = selectedName;
+            displayNameEl.classList.add('selected', 'pop-animation');
+            setTimeout(() => displayNameEl.classList.remove('pop-animation'), 500);
+            if (!forceSilent) playDingSound();
+
+            // 更新云端：当前选中名字 & 加入历史
+            updateCurrent(selectedName);
+            const newHistory = [...historyList, selectedName];
+            updateHistory(newHistory);
+        } else {
+            displayNameEl.textContent = '✨ 等待名单';
+            displayNameEl.classList.remove('selected');
+        }
+    }
+
+    function setControlsDisabled(disabled) {
+        const btns = [addBtn, importBtn, resetBtn, clearStorageBtn, 
+                      document.getElementById('confirmImportBtn'), document.getElementById('cancelImportBtn')];
+        btns.forEach(btn => { if(btn) btn.disabled = disabled; });
+        studentNameInput.disabled = disabled;
+    }
+
+    /* ----- 事件绑定 ----- */
+    addBtn.addEventListener('click', function() {
+        const name = studentNameInput.value.trim();
+        if (name === '') return alert('请输入姓名');
+        const newList = [...studentList, name];
+        updateStudents(newList);
+        studentNameInput.value = '';
+        studentNameInput.focus();
+    });
+    studentNameInput.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') addBtn.click();
+    });
+
+    importBtn.addEventListener('click', function() {
+        if (isRolling) return;
+        importPanel.classList.add('show');
+        bulkNames.value = '';
+        bulkNames.focus();
+    });
+    cancelImportBtn.addEventListener('click', function() {
+        importPanel.classList.remove('show');
+        bulkNames.value = '';
+    });
+    confirmImportBtn.addEventListener('click', function() {
+        const text = bulkNames.value;
+        if (text.trim() === '') return alert('请输入姓名');
+        const lines = text.split(/\n/);
+        const newNames = lines.map(line => line.trim()).filter(name => name !== '');
+        if (newNames.length > 0) {
+            const newList = [...studentList, ...newNames];
+            updateStudents(newList);
+        }
+        importPanel.classList.remove('show');
+        bulkNames.value = '';
+    });
+
+    resetBtn.addEventListener('click', function() {
+        if (isRolling) stopRolling(true);
+        updateStudents([]);
+        updateHistory([]);
+        updateCurrent('✨ 准备点名');
+    });
+
+    clearHistoryBtn.addEventListener('click', function() {
+        updateHistory([]);
+    });
+
+    clearStorageBtn.addEventListener('click', function() {
+        if (confirm('确定重置云端所有数据吗？')) {
+            updateStudents([]);
+            updateHistory([]);
+            updateCurrent('✨ 准备点名');
+        }
+    });
+
+    rollCallBtn.addEventListener('click', function() {
+        if (isRolling) {
+            stopRolling(false);
+        } else {
+            startRolling();
+        }
+    });
+
+    fullscreenBtn.addEventListener('click', function() {
+        const el = document.documentElement;
+        if (el.requestFullscreen) el.requestFullscreen();
+        else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+        else if (el.msRequestFullscreen) el.msRequestFullscreen();
+    });
+
+    /* ----- 音效 (保持不变) ----- */
+    function initAudioContext() {
+        if (audioCtx) return;
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    function playTickSound() {
+        if (!audioCtx) initAudioContext();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = 980;
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.055);
+    }
+    function playDingSound() {
+        if (!audioCtx) initAudioContext();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = 1320;
+        gain.gain.setValueAtTime(0.2, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.35);
+    }
+
+    // 初次加载时，若云端无数据，设置默认占位
+    // 但已经通过 onValue 处理
+</script>
+</body>
+</html>
